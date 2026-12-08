@@ -252,3 +252,7 @@ Las pruebas del agente no llaman a Gemini: usan un modelo de lenguaje simulado.
 ## Equipo y contribuciones
 
 Las contribuciones están en `CONTRIBUCIONES.md` y deben coincidir con el historial de commits.
+
+## Uso de asistentes de inteligencia artificial
+
+Durante el desarrollo del segundo parcial se utilizaron asistentes de IA (Claude y GitHub Copilot) como apoyo para la depuración, la redacción de documentación y la generación de parte del código del frontend. El autor revisó, probó y puede explicar cada aporte.
