@@ -5,6 +5,7 @@ venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+src/nlp/__pycache__/*.pyc	 
 
 # Dataset
 /data/raw/
@@ -21,11 +22,13 @@ __pycache__/
 .env
 *.log
 .ipynb_checkpoints/
+logs/
+storage/
 
 # Frontend
 node_modules/
 dist/
-
+frontend/package-lock.json	
 
 
 recursos
