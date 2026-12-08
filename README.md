@@ -1,147 +1,109 @@
-# Proyecto Integrador – Análisis de Reseñas de Productos
+# Análisis de reseñas de productos con NLP, Machine Learning y un agente de IA
 
-**Materia:** Tópicos y Programación Avanzada  
-**Tipo:** Proyecto integrador – Primer Parcial  
-**Presentación:** 3 de noviembre de 2026  
-**Tecnologías:** Python, NLP, Machine Learning, FastAPI y React
+**Materia:** Tópicos y Programación Avanzada
+**Tecnologías:** Python, NLP, scikit-learn, FastAPI, React + TypeScript, Gemini
 
-## Descripción
+Aplicación web que predice la calificación (1 a 5 estrellas) de reseñas de productos en español. Este repositorio corresponde al **proyecto final (segundo parcial)**: sobre la aplicación del primer parcial se agrega un **agente de IA auditor de reseñas**.
 
-Aplicación web que utiliza técnicas de Procesamiento de Lenguaje Natural (NLP) y Machine Learning para analizar reseñas de productos escritas en español y predecir una calificación entre 1 y 5 estrellas.
+## Versión del proyecto base
 
-El sistema permitirá ingresar una reseña, procesar su contenido mediante un pipeline NLP y obtener una puntuación estimada utilizando un modelo de clasificación supervisada.
+El proyecto base es el del primer parcial, en el commit [`25e6f08`](https://github.com/Alejandrodelosrios/primerproyectotopicos/commit/25e6f08) del repositorio `Alejandrodelosrios/primerproyectotopicos`. En este repositorio está marcado con la etiqueta `v1-primer-parcial`. Todo lo que se agregó después (carpeta `backend/app/agents/`, endpoints `/agent/*` y las vistas del agente en el frontend) corresponde al segundo parcial, en la rama `feature/agente-auditor`.
 
-## Objetivo general
+## Qué hace el agente
 
-Desarrollar una aplicación web que integre procesamiento de texto, entrenamiento de modelos de Machine Learning, una API REST y una interfaz web para predecir la puntuación de reseñas de productos.
+**Tarea:** atender solicitudes sobre reseñas de productos. El usuario escribe un mensaje y, de forma opcional, adjunta un CSV.
 
-## Tecnologías
+**Entrada:**
 
-| Componente | Tecnología |
+- `mensaje`: texto de hasta 1000 caracteres (obligatorio).
+- `archivo`: CSV con las columnas `review_text` y `rating` (opcional).
+
+**Qué decide el modelo de lenguaje (Gemini)** según la solicitud:
+
+| Situación | Comportamiento |
 |---|---|
-| Lenguaje principal | Python 3.11 |
-| Procesamiento NLP | NLTK, spaCy |
-| Machine Learning | scikit-learn |
-| Vectorización | TF-IDF |
-| Modelo principal | Regresión logística |
-| Backend | FastAPI |
-| Frontend | React + TypeScript |
-| Formato de datos | CSV |
-| Serialización | Joblib |
-| Pruebas | Pytest |
+| Falta información (por ejemplo, pide auditar y no adjunta archivo) | Pide el dato que falta |
+| Pide la puntuación de una reseña | Usa la herramienta `predecir_resena` (modelo del primer parcial) |
+| Adjunta un CSV y pide auditarlo | Usa la herramienta `auditar_archivo` |
+| Solicitud fuera de su alcance | Rechaza con una frase breve y recuerda qué puede hacer |
 
-## Arquitectura del proyecto
+**Resultado verificable:** la predicción con la probabilidad de cada puntuación, o un reporte de auditoría con cifras calculadas por el código (MAE, aciertos exactos, aciertos dentro de ±1 estrella, distribución real vs. predicha y tabla de discrepancias con su causa).
+
+**Patrones de diseño agéntico utilizados:** *Tool use* y *Prompt chaining*.
+
+**Límites y registro:**
+
+- Se valida el mensaje (no vacío, máximo 1000 caracteres) y el archivo (extensión `.csv`, tamaño máximo, columnas requeridas y filas válidas).
+- Cada ejecución puede usar como máximo 4 llamadas a herramientas y 6 turnos con el modelo de lenguaje.
+- Cada ejecución genera un registro `logs/<run_id>.jsonl` con la ruta elegida, las herramientas usadas, sus resultados y los errores.
+
+## Arquitectura
 
 ```text
-proyecto-integrador/
-├── data/
-│   ├── reviews.csv
-│   └── processed.csv
-├── notebooks/
-│   └── exploracion.ipynb
-├── src/
-│   ├── nlp/
-│   │   ├── __init__.py
-│   │   └── preprocessing.py
-│   └── models/
-│       ├── __init__.py
-│       ├── train.py
-│       └── evaluate.py
-├── api/
-│   ├── main.py
-│   └── schemas.py
+.
+├── backend/
+│   ├── app/
+│   │   ├── main.py            # Aplicación FastAPI
+│   │   ├── core/              # Configuración y rutas
+│   │   ├── routers/           # health, models, predict, preprocess, agent
+│   │   ├── schemas/           # Modelos de entrada y salida
+│   │   ├── services/          # Carga del modelo y servicios NLP
+│   │   └── agents/            # Agente: herramientas, cadena de auditoría y registro
+│   └── tests/                 # Pruebas del backend y del agente
 ├── frontend/
-├── tests/
-│   ├── test_nlp.py
-│   └── test_api.py
-├── models/
-│   ├── pipeline.joblib
-│   └── metrics.json
-├── docs/
-│   └── informe.md
-├── requirements.txt
-├── README.md
-└── CONTRIBUCIONES.md
+│   └── src/
+│       ├── pages/             # PaginaAgente, PaginaEjecucion, PaginaAnalisis
+│       ├── components/        # Formulario, respuesta, reporte y línea de tiempo
+│       └── services/          # Llamadas a la API (agent.ts, reviews.ts, models.ts)
+├── src/                       # NLP y entrenamiento del primer parcial
+│   ├── nlp/
+│   └── models/
+├── scripts/                   # run_pipeline.py, eda_report.py
+├── models/                    # pipeline.joblib y métricas
+├── data/                      # Datos (ignorados por git)
+├── docs/                      # Informe y evidencias
+├── logs/                      # Registros de ejecución del agente (ignorado por git)
+├── storage/                   # CSV subidos al agente (ignorado por git)
+├── .env.example               # Plantilla de configuración
+└── requirements.txt
 ```
-
-## Pipeline de NLP
-
-El procesamiento de texto contempla las siguientes etapas:
-
-1. **Normalización:** conversión a minúsculas y tratamiento de tildes, puntuación, números, URLs y emojis.
-2. **Tokenización:** separación del texto en palabras o tokens.
-3. **Stop words:** eliminación de palabras frecuentes conservando negaciones relevantes para el sentimiento.
-4. **Stemming:** reducción de palabras a sus raíces.
-5. **Lematización:** conversión de palabras a su forma base.
-6. **N-gramas:** comparación de unigramas con unigramas y bigramas.
-7. **TF-IDF:** representación numérica de las reseñas.
-
-Se compararán stemming y lematización para seleccionar la estrategia que produzca mejores resultados.
-
-## Modelo de Machine Learning
-
-Se utilizará inicialmente **Logistic Regression** como clasificador multiclase para predecir puntuaciones de 1 a 5.
-
-El rendimiento se comparará contra un modelo baseline, utilizando métricas como:
-
-- Accuracy.
-- Precision.
-- Recall.
-- Macro F1-score.
-- Mean Absolute Error (MAE).
-- Matriz de confusión.
-
-Se empleará validación cruzada para el ajuste de hiperparámetros y un conjunto de prueba independiente para la evaluación final.
-
-## Dataset
-
-El conjunto de datos contendrá reseñas de productos en español y su calificación real.
-
-Columnas mínimas:
-
-| Columna | Descripción |
-|---|---|
-| `review_text` | Texto de la reseña |
-| `rating` | Puntuación real del 1 al 5 |
-
-Se buscará utilizar un conjunto inicial de aproximadamente 10.000 reseñas, procurando una representación adecuada de las cinco categorías.
-
-La fuente definitiva, licencia, fecha de obtención y análisis exploratorio se documentarán antes del entrenamiento.
 
 ## Instalación
 
 ### Requisitos previos
 
-- Python 3.11.
-- Node.js y npm para el frontend.
+- Python 3.11 o superior (probado con 3.12).
+- Node.js y npm.
 - Git.
+- Una clave de API de Gemini (se obtiene en [Google AI Studio](https://aistudio.google.com/)).
 
 ### 1. Clonar el repositorio
 
 ```bash
 git clone <URL_DEL_REPOSITORIO>
-cd proyecto-integrador
+cd segundoproyectotopicos
+git checkout feature/agente-auditor
 ```
 
 ### 2. Crear el entorno virtual
 
 ```bash
-python -m venv .venv
+python -m venv venv
 ```
 
-Activación en Windows:
+Activación en Windows (PowerShell o CMD):
 
 ```bash
-.venv\Scripts\activate
+venv\Scripts\activate
 ```
 
 Activación en Linux/macOS:
 
 ```bash
-source .venv/bin/activate
+source venv/bin/activate
 ```
 
-### 3. Instalar dependencias
+### 3. Instalar dependencias de Python
 
 ```bash
 python -m pip install -r requirements.txt
@@ -153,73 +115,140 @@ python -m pip install -r requirements.txt
 python -m spacy download es_core_news_sm
 ```
 
-### 5. Entrenar el modelo
-
-Cuando los scripts y el dataset estén implementados:
-
-```bash
-python -m src.models.train
-```
-
-Este proceso deberá generar los siguientes artefactos:
-
-- `models/pipeline.joblib`
-- `models/metrics.json`
-
-### 6. Iniciar FastAPI
-
-```bash
-# uvicorn api.main:app --reload
-python -m uvicorn app.main:app --app-dir backend --reload
-```
-
-Documentación de la API:
-
-`http://localhost:8000/docs`
-
-### 7. Iniciar React
+### 5. Instalar dependencias del frontend
 
 ```bash
 cd frontend
 npm install
+cd ..
+```
+
+## Configuración
+
+### Variables de entorno
+
+Copia la plantilla y completa la clave de Gemini:
+
+```bash
+# Windows
+copy .env.example .env
+
+# Linux/macOS
+cp .env.example .env
+```
+
+Abre `.env` y define:
+
+```text
+GEMINI_API_KEY=tu_clave_aqui
+```
+
+El archivo `.env` está en `.gitignore`: **no lo subas al repositorio**. Si la clave no está definida, el endpoint del agente responde `503`.
+
+### Modelo del primer parcial
+
+El agente usa el modelo guardado en `models/pipeline.joblib`. Si el archivo no existe (los `.joblib` no se versionan), se genera desde la raíz del proyecto:
+
+```bash
+python scripts/run_pipeline.py --download
+```
+
+Con `--quick` se hace una prueba rápida con menos datos. Para comprobar que el modelo cargó, abre `http://127.0.0.1:8000/api/v1/health`: debe indicar `model_loaded: true`.
+
+## Ejecución
+
+Se necesitan dos terminales, con el entorno virtual activado en la primera.
+
+### Backend (puerto 8000)
+
+```bash
+cd backend
+fastapi dev app/main.py
+```
+
+Documentación interactiva de la API: `http://127.0.0.1:8000/docs`.
+
+### Frontend (puerto 5173)
+
+```bash
+cd frontend
 npm run dev
 ```
 
-## Endpoints previstos
+Abre `http://localhost:5173`. Vite redirige las rutas `/api` hacia el backend, por lo que no hay que configurar CORS.
 
-| Método | Endpoint | Descripción |
+### Vistas de la aplicación
+
+| Ruta | Vista |
+|---|---|
+| `/` | Agente: formulario con mensaje y CSV opcional, respuesta y reporte de auditoría |
+| `/ejecucion` y `/ejecucion/<run_id>` | Registro de ejecución de una solicitud al agente |
+| `/analisis` | Pantalla del primer parcial: preprocesamiento, predicción y métricas |
+
+## API
+
+Todas las rutas llevan el prefijo `/api/v1`.
+
+| Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/health` | Estado del servicio y modelo |
+| GET | `/health` | Estado del servicio y del modelo |
 | POST | `/predict` | Predicción de 1 a 5 estrellas |
 | POST | `/preprocess` | Visualización del procesamiento NLP |
-| GET | `/metrics` | Métricas del clasificador |
+| GET | `/models/info` | Información del modelo |
+| GET | `/models/metrics` | Métricas del clasificador |
+| GET | `/models/experiments` | Resultados de los experimentos |
+| POST | `/agent/audit` | Agente auditor (`multipart/form-data`: `mensaje` y `archivo` opcional) |
+| GET | `/agent/runs/{run_id}` | Registro de ejecución de una solicitud al agente |
+
+### Respuestas de error del agente
+
+| Código | Causa |
+|---|---|
+| 413 | Archivo demasiado grande |
+| 422 | Mensaje vacío o demasiado largo, archivo que no es CSV o CSV sin filas válidas |
+| 502 | El modelo de lenguaje no respondió (la respuesta incluye el `run_id`) |
+| 503 | Falta `GEMINI_API_KEY` |
+
+### Ejemplo con curl
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/agent/audit \
+  -F "mensaje=Audita este archivo" \
+  -F "archivo=@resenas.csv"
+```
+
+El CSV debe tener esta forma:
+
+```csv
+review_text,rating
+"El producto llegó roto",1
+"Excelente calidad",5
+```
 
 ## Pruebas
 
+Pruebas del primer parcial (NLP y modelo), desde la raíz:
+
 ```bash
-python -m pytest tests/ api/tests/
+python -m pytest
 ```
 
-Los archivos de pruebas se agregarán conforme avance la implementación. Los comandos de ejecución deberán verificarse antes de la entrega.
+Pruebas del backend y del agente, desde `backend/`:
 
-## Estado del proyecto
+```bash
+cd backend
+python -m pytest
+```
 
-**Estado inicial: planificación y configuración.**
+Las pruebas del agente no llaman a Gemini: usan un modelo de lenguaje simulado.
 
-Pendientes:
+## Primer parcial: pipeline y modelo
 
-- Selección y validación del dataset.
-- Implementación del pipeline NLP.
-- Entrenamiento y comparación de experimentos.
-- Evaluación y serialización del modelo.
-- Integración con FastAPI.
-- Desarrollo del frontend React.
-- Pruebas y documentación final.
+- **NLP:** normalización, tokenización, eliminación de stop words conservando negaciones, stemming, lematización y n-gramas.
+- **Vectorización:** TF-IDF.
+- **Modelo:** regresión logística multiclase, comparada con un modelo base mediante accuracy, precision, recall, macro F1, MAE y matriz de confusión.
+- **Dataset:** reseñas de productos en español con las columnas `review_text` y `rating` (1 a 5).
 
 ## Equipo y contribuciones
 
-Las responsabilidades individuales se documentarán en `CONTRIBUCIONES.md` y deberán coincidir con el historial real de commits.
-
-## Integridad académica
-
-El proyecto seguirá las normas de atribución de librerías, datasets y recursos externos. Se documentará el uso de asistentes de inteligencia artificial y cada integrante deberá comprender, explicar y modificar sus aportes.
+Las contribuciones están en `CONTRIBUCIONES.md` y deben coincidir con el historial de commits.
